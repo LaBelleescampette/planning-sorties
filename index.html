@@ -1084,11 +1084,12 @@
 
             statusDiv.textContent = "";
             return data;
-          } catch (err) {
-            statusDiv.style.color = "#dc2626";
-            statusDiv.textContent = `Erreur : ${err.message}`;
-            throw err;
-          } finally {
+            } catch (err) {
+                statusDiv.style.color = "#dc2626";
+                statusDiv.textContent = `Erreur : ${err.message}`;
+                alert(`Erreur : ${err.message}`);
+                throw err;
+            } finally {
             buttons.forEach((b) => (b.disabled = false));
           }
         }
