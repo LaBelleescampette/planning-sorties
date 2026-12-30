@@ -452,6 +452,12 @@
         white-space: pre-line;
         word-break: break-word;
       }
+
+    /* Masqué automatiquement lorsqu'un seul moyen commun est configuré */
+    .single-moyen-hidden {
+      display: none !important;
+    }
+
     </style>
   </head>
   <body>
@@ -851,7 +857,7 @@
     <div id="status"></div>
 
     <script>
-      const WORKER_URL = 'https://gentle-cloud-f654.contact-be7.workers.dev';
+      const WORKER_URL = "https://json-db-relay.yves29-legendre.workers.dev";
 
       const loginCard = document.getElementById("loginCard");
       const appArea = document.getElementById("appArea");
@@ -883,6 +889,61 @@
       let cachedTodayCarnetEntries = [];
       let cachedDeletableCarnetEntries = [];
       let currentEditParticipantIds = [];
+
+        function isSingleMoyen() {
+          return availableMoyens.length === 1;
+        }
+
+        /**
+         * Masque (ou réaffiche) les éléments de sélection d'un moyen commun
+         * et garantit que le champ caché contient l'abréviation du moyen unique.
+         */
+        function applySingleMoyenVisibility() {
+          const hide = isSingleMoyen();
+          const singleAbbrev = hide ? availableMoyens[0].abreviation : "";
+
+          // 1. Groupes de cases à cocher (Ajouter / Modifier une sortie)
+          ["addMoyensGroup", "editMoyensGroup"].forEach((groupId) => {
+            const group = document.getElementById(groupId);
+            if (!group) return;
+            group.classList.toggle("single-moyen-hidden", hide);
+            // Masque également le <label> "Moyens communs utilisés" juste avant
+            const label = group.previousElementSibling;
+            if (label && label.tagName === "LABEL") {
+              label.classList.toggle("single-moyen-hidden", hide);
+            }
+            if (hide) {
+              group.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+                cb.checked = true;
+              });
+            }
+          });
+
+          // 2. Tous les sélecteurs déroulants de moyen commun
+          const pickers = [
+            { hiddenId: "infoTechMoyen", pickerId: "infoTechMoyenPicker" },
+            { hiddenId: "infoTechHistoryMoyen", pickerId: "infoTechHistoryMoyenPicker" },
+            { hiddenId: "carnetAddMoyen", pickerId: "carnetAddMoyenPicker" },
+            { hiddenId: "carnetEditMoyen", pickerId: "carnetEditMoyenPicker" },
+            { hiddenId: "carnetDelMoyen", pickerId: "carnetDelMoyenPicker" },
+            { hiddenId: "carnetFullMoyen", pickerId: "carnetFullMoyenPicker" },
+          ];
+
+          pickers.forEach(({ hiddenId, pickerId }) => {
+            const hidden = document.getElementById(hiddenId);
+            const picker = document.getElementById(pickerId);
+            if (hidden && hide) hidden.value = singleAbbrev;
+            if (picker) {
+              picker.classList.toggle("single-moyen-hidden", hide);
+              // Masque le <label> qui précède l'input hidden (juste avant le picker)
+              const prevEl = hidden ? hidden.previousElementSibling : picker.previousElementSibling;
+              if (prevEl && prevEl.tagName === "LABEL") {
+                prevEl.classList.toggle("single-moyen-hidden", hide);
+              }
+            }
+          });
+        }
+
 
       // Composant sélecteur déroulant personnalisé universel (iOS, Android, Desktop)
       function renderCustomSelect({
@@ -999,30 +1060,39 @@
       }
 
       async function callApi(payload) {
-        const buttons = document.querySelectorAll("button");
-        buttons.forEach((b) => (b.disabled = true));
-        statusDiv.textContent = "Traitement en cours...";
+          const buttons = document.querySelectorAll("button");
+          buttons.forEach((b) => (b.disabled = true));
+          statusDiv.style.color = "#1f2937";
+          statusDiv.textContent = "Traitement en cours...";
 
-        try {
-          const res = await fetch(WORKER_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...sessionCreds, ...payload }),
-          });
-          if (!res.ok) {
-            const msg = await res.text();
-            throw new Error(msg || `Erreur serveur (${res.status})`);
+          try {
+            const res = await fetch(WORKER_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...sessionCreds, ...payload }),
+            });
+            if (!res.ok) {
+              const msg = await res.text();
+              throw new Error(msg || `Erreur serveur (${res.status})`);
+            }
+            const data = await res.json();
+
+            // Intercepte les erreurs métier renvoyées par Code.js (ex. chevauchement de créneau)
+            if (data && data.status === "error") {
+              throw new Error(data.message || "Action refusée par le serveur.");
+            }
+
+            statusDiv.textContent = "";
+            return data;
+          } catch (err) {
+            statusDiv.style.color = "#dc2626";
+            statusDiv.textContent = `Erreur : ${err.message}`;
+            throw err;
+          } finally {
+            buttons.forEach((b) => (b.disabled = false));
           }
-          const data = await res.json();
-          statusDiv.textContent = "";
-          return data;
-        } catch (err) {
-          statusDiv.textContent = `Erreur : ${err.message}`;
-          throw err;
-        } finally {
-          buttons.forEach((b) => (b.disabled = false));
         }
-      }
+
 
       document
         .getElementById("loginForm")
@@ -1205,14 +1275,17 @@
               .addEventListener("input", updatePreviews);
           },
         );
+        applySingleMoyenVisibility();
         updatePreviews();
       }
 
       function getCheckedValues(groupId) {
-        return Array.from(
-          document.querySelectorAll(`#${groupId} input:checked`),
-        ).map((cb) => cb.value);
-      }
+          if (isSingleMoyen()) return [availableMoyens[0].abreviation];
+          return Array.from(
+            document.querySelectorAll(`#${groupId} input:checked`),
+          ).map((cb) => cb.value);
+        }
+
 
       function updatePreviews() {
         const editDateInput = document.getElementById("editDate");
@@ -1241,13 +1314,15 @@
       }
 
       function renderApp() {
-        renderSortiesList(cachedRecords);
-        renderInfosTechniques(cachedInfosTechniques);
-        renderDernieresSortiesCarnets(cachedDernieresSortiesCarnets);
-        if (currentUser?.isOrganisateur) {
-          populateOrganizerPickers(cachedRecords);
+          renderSortiesList(cachedRecords);
+          renderInfosTechniques(cachedInfosTechniques);
+          renderDernieresSortiesCarnets(cachedDernieresSortiesCarnets);
+          if (currentUser?.isOrganisateur) {
+            populateOrganizerPickers(cachedRecords);
+          }
+          applySingleMoyenVisibility();
         }
-      }
+
 
       function formatFrDate(dateStr) {
         if (!dateStr) return "";
@@ -2292,8 +2367,11 @@
         });
 
         document.querySelectorAll("#editMoyensGroup input").forEach((cb) => {
-          cb.checked = selected.moyensUtilises.includes(cb.value);
+          cb.checked = isSingleMoyen()
+            ? true
+            : selected.moyensUtilises.includes(cb.value);
         });
+
 
         updatePreviews();
         editForm.style.display = "block";
@@ -2344,24 +2422,29 @@
             return;
           }
 
-          const data = await callApi({
-            action: "create",
-            debut: toIsoWithOffset(dateStr, startStr),
-            fin: toIsoWithOffset(dateStr, endStr),
-            lieu: lieuVal,
-            moyensUtilises: moyens,
-            commentaire: document.getElementById("addComment").value.trim(),
-            participantIds: [],
-          });
+          try {
+              const data = await callApi({
+                action: "create",
+                debut: toIsoWithOffset(dateStr, startStr),
+                fin: toIsoWithOffset(dateStr, endStr),
+                lieu: lieuVal,
+                moyensUtilises: moyens,
+                commentaire: document.getElementById("addComment").value.trim(),
+                participantIds: [],
+              });
 
-          cachedRecords = data.records || [];
-          renderApp();
-          e.target.reset();
-          initOrganizerForms();
-          document
-            .querySelectorAll("#orgControls .panel")
-            .forEach((p) => p.classList.remove("active"));
-          statusDiv.textContent = "Sortie créée et invitations envoyées.";
+              cachedRecords = data.records || [];
+              renderApp();
+              e.target.reset();
+              initOrganizerForms();
+              document
+                .querySelectorAll("#orgControls .panel")
+                .forEach((p) => p.classList.remove("active"));
+              statusDiv.style.color = "#16a34a";
+              statusDiv.textContent = "Sortie créée et invitations envoyées.";
+            } catch {
+              // Le message d'erreur précis est déjà affiché dans #status par callApi()
+            }
         });
 
       editForm.addEventListener("submit", async (e) => {
@@ -2390,24 +2473,27 @@
           statusDiv.textContent = "Erreur : Cochez au moins un moyen commun.";
           return;
         }
+        try {
+            const data = await callApi({
+              action: "update",
+              id: document.getElementById("editId").value,
+              debut: toIsoWithOffset(dateStr, startStr),
+              fin: toIsoWithOffset(dateStr, endStr),
+              lieu: lieuVal,
+              moyensUtilises: moyens,
+              commentaire: document.getElementById("editComment").value.trim(),
+              participantIds: currentEditParticipantIds,
+            });
 
-        const data = await callApi({
-          action: "update",
-          id: document.getElementById("editId").value,
-          debut: toIsoWithOffset(dateStr, startStr),
-          fin: toIsoWithOffset(dateStr, endStr),
-          lieu: lieuVal,
-          moyensUtilises: moyens,
-          commentaire: document.getElementById("editComment").value.trim(),
-          participantIds: currentEditParticipantIds,
-        });
-
-        cachedRecords = data.records || [];
-        renderApp();
-        document
-          .querySelectorAll("#orgControls .panel")
-          .forEach((p) => p.classList.remove("active"));
-        statusDiv.textContent = "Sortie et invitations mises à jour.";
+            cachedRecords = data.records || [];
+            renderApp();
+            document
+              .querySelectorAll("#orgControls .panel")
+              .forEach((p) => p.classList.remove("active"));
+            statusDiv.textContent = "Sortie et invitations mises à jour.";
+        } catch {
+              // Le message d'erreur précis est déjà affiché dans #status par callApi()
+        }
       });
 
       document
