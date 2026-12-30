@@ -857,7 +857,7 @@
     <div id="status"></div>
 
     <script>
-      const WORKER_URL = "https://json-db-relay.yves29-legendre.workers.dev";
+      const WORKER_URL = "https://withered-king-f6fd.hagabreman29.workers.dev/";
 
       const loginCard = document.getElementById("loginCard");
       const appArea = document.getElementById("appArea");
@@ -1087,6 +1087,7 @@
           } catch (err) {
             statusDiv.style.color = "#dc2626";
             statusDiv.textContent = `Erreur : ${err.message}`;
+            alert(`Erreur : ${err.message}`);
             throw err;
           } finally {
             buttons.forEach((b) => (b.disabled = false));
